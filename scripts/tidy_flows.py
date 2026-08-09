@@ -308,6 +308,7 @@ def run(flows_path, config_path, report_path, write, backup, full, tab_filter, g
     elk_options = config.get("elk_options", {})
     layout_cfg = config["layout"]
     push_step = config.get("conservative", {}).get("ungrouped_push_step", 60)
+    passthrough = set(config.get("passthrough_tabs", []))
 
     records = load_flows(flows_path)
     by_id, tabs = build_indexes(records)
@@ -320,9 +321,13 @@ def run(flows_path, config_path, report_path, write, backup, full, tab_filter, g
     }
 
     all_nodes = [r for r in records if r.get("z") in tabs and r.get("type") not in SKIP_TYPES and "x" in r]
-    stats["overlaps_before"] = sum(count_overlaps([n for n in all_nodes if n.get("z") == t], sizes) for t in tabs)
+    processed_tab_ids = {t for t, lbl in tabs.items() if lbl not in passthrough}
+    stats["overlaps_before"] = sum(count_overlaps([n for n in all_nodes if n.get("z") == t], sizes) for t in processed_tab_ids)
 
     for tab_id, tab_label in tabs.items():
+        if tab_label in passthrough:
+            print(f"  skipping passthrough tab: {tab_label}")
+            continue
         if tab_filter and tab_filter.lower() not in tab_label.lower():
             continue
         tnodes = tab_nodes(records, tab_id)
@@ -346,14 +351,14 @@ def run(flows_path, config_path, report_path, write, backup, full, tab_filter, g
         stats["tabs_processed"].append(tab_label)
 
     all_nodes = [r for r in records if r.get("z") in tabs and r.get("type") not in SKIP_TYPES and "x" in r]
-    stats["overlaps_after"] = sum(count_overlaps([n for n in all_nodes if n.get("z") == t], sizes) for t in tabs)
+    stats["overlaps_after"] = sum(count_overlaps([n for n in all_nodes if n.get("z") == t], sizes) for t in processed_tab_ids)
     wire_errors = validate_wires(records)
     stats["wire_errors"] = wire_errors
 
     print("=" * 60)
     print("NODE-RED FLOWS TIDY")
     print("=" * 60)
-    print(f"Mode: {'full' if full else 'conservative'}  Tabs processed: {len(stats['tabs_processed'])}")
+    print(f"Mode: {'full' if full else 'conservative'}  Tabs processed: {len(stats['tabs_processed'])}  Passthrough skipped: {len(passthrough)}")
     print(f"Groups reflowed (ELK): {stats['groups_reflowed']}")
     print(f"Groups resized: {stats['groups_resized']}")
     print(f"Groups re-stacked: {stats['groups_restacked']}")

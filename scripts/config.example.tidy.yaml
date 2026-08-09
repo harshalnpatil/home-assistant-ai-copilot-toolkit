@@ -4,21 +4,29 @@
 # Controls the ELK layered layout bridge (elk_layout.js), the per-type node
 # size model, group box resizing, and group re-stacking.
 
+# --- Tabs to leave completely untouched ---
+# These tabs contain carefully curated layouts that should not be reflowed,
+# resized, or re-stacked. They are skipped entirely by tidy_flows.py.
+passthrough_tabs:
+  - Global 1
+  - Global 2
+  - Global 3
+
 # --- Group re-stacking ---
 layout:
   group_x: 34           # left origin for the first group on a tab
   group_y_start: 19      # top origin for the first group on a tab
-  group_gap: 40          # vertical gap between stacked groups
-  group_pad: 24          # padding inside a group box around its nodes
+  group_gap: 25         # vertical gap between stacked groups
+  group_pad: 16          # padding inside a group box around its nodes
   group_min_w: 400       # minimum group width
   group_min_h: 82        # minimum group height
 
 # --- ELK layout options (override defaults in elk_layout.js) ---
 elk_options:
-  elk.layered.spacing.nodeNodeBetweenLayers: "180"  # horizontal gap between columns
-  elk.spacing.nodeNode: "44"                        # vertical gap between nodes in a column
-  elk.layered.spacing.edgeNodeBetweenLayers: "20"
-  elk.spacing.edgeNode: "16"
+  elk.layered.spacing.nodeNodeBetweenLayers: "100"  # horizontal gap between columns
+  elk.spacing.nodeNode: "24"                        # vertical gap between nodes in a column
+  elk.layered.spacing.edgeNodeBetweenLayers: "12"
+  elk.spacing.edgeNode: "8"
   elk.layered.nodePlacement.strategy: "NETWORK_SIMPLEX"
   elk.layered.layering.strategy: "LONGEST_PATH"
   elk.direction: "RIGHT"
