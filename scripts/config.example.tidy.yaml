@@ -4,14 +4,6 @@
 # Controls the ELK layered layout bridge (elk_layout.js), the per-type node
 # size model, group box resizing, and group re-stacking.
 
-# --- Tabs to leave completely untouched ---
-# These tabs contain carefully curated layouts that should not be reflowed,
-# resized, or re-stacked. They are skipped entirely by tidy_flows.py.
-passthrough_tabs:
-  - Global 1
-  - Global 2
-  - Global 3
-
 # --- Group re-stacking ---
 layout:
   group_x: 34           # left origin for the first group on a tab
@@ -21,12 +13,30 @@ layout:
   group_min_w: 400       # minimum group width
   group_min_h: 82        # minimum group height
 
+# --- Conservative-mode nudge settings ---
+# In conservative mode tidy_flows.py does NOT run ELK. It only moves nodes
+# that actually overlap or sit outside their group box, nudging them by the
+# smallest distance that clears the clash. This preserves curated layouts.
+conservative:
+  ungrouped_push_step: 60
+  conservative_min_gap: 4    # px gap left after resolving an overlap
+  conservative_snap: 10      # px grid to snap moved nodes to (0 to disable)
+  conservative_max_move: 200  # cap per-node movement so dense clusters don't explode
+
+# --- Tabs that must never receive an ELK reflow ---
+# These tabs get conservative (minimal) tidying even when --full is used.
+# Use this for carefully curated tabs like Global 1/2/3.
+conservative_only_tabs:
+  - Global 1
+  - Global 2
+  - Global 3
+
 # --- ELK layout options (override defaults in elk_layout.js) ---
 elk_options:
-  elk.layered.spacing.nodeNodeBetweenLayers: "100"  # horizontal gap between columns
-  elk.spacing.nodeNode: "24"                        # vertical gap between nodes in a column
-  elk.layered.spacing.edgeNodeBetweenLayers: "12"
-  elk.spacing.edgeNode: "8"
+  elk.layered.spacing.nodeNodeBetweenLayers: "80"   # horizontal gap between columns
+  elk.spacing.nodeNode: "20"                        # vertical gap between nodes in a column
+  elk.layered.spacing.edgeNodeBetweenLayers: "10"
+  elk.spacing.edgeNode: "6"
   elk.layered.nodePlacement.strategy: "NETWORK_SIMPLEX"
   elk.layered.layering.strategy: "LONGEST_PATH"
   elk.direction: "RIGHT"
@@ -59,12 +69,3 @@ node_sizes:
   junction: { w: 20, h: 20 }
   timeinject: { w: 120, h: 48 }
   interval: { w: 110, h: 40 }
-
-# --- Conservative-mode thresholds ---
-# A group is "dirty" (needs an ELK reflow) if it contains an overlapping node
-# pair or a node outside the group bounding box. In --full mode every group
-# is treated as dirty.
-conservative:
-  detect_overlap: true
-  detect_out_of_group: true
-  ungrouped_push_step: 60   # de-overlap step for ungrouped nodes
