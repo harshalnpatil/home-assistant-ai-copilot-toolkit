@@ -39,6 +39,10 @@ The image below is a synthetic demo. It contains fictional labels and no live sy
   managed Home Assistant deployment (config pull, backup, Node-RED Project pull)
 - `scripts/split_flows.py`, split a Node-RED export by tab
 - `scripts/spot_check_flows.py`, inspect a Node-RED export for obvious issues
+- `scripts/tidy_flows.py`, auto-layout cleanup for a Node-RED export: align
+  nodes, remove overlaps, fit group boxes to their nodes, and re-stack groups.
+  Uses ELK via `scripts/elk_layout.js` (needs `npm install` for `elkjs`).
+  See `scripts/config.example.tidy.yaml`.
 - `scripts/node_red_status_serializer.py`, serialize Node-RED pull-stage status
   strings for Home Assistant `input_text` helpers
 - `docs/`, public usage notes
@@ -56,6 +60,7 @@ python .\ha_incident_bundle.py --help
 python .\verify_workspace.py --help
 python .\scripts\split_flows.py --help
 python .\scripts\spot_check_flows.py --help
+python .\scripts\tidy_flows.py --help
 ```
 
 Build the example index:

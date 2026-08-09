@@ -1,0 +1,62 @@
+# Example tidy config for scripts/tidy_flows.py
+# Copy and edit as needed; pass with: python tidy_flows.py --config <path>
+#
+# Controls the ELK layered layout bridge (elk_layout.js), the per-type node
+# size model, group box resizing, and group re-stacking.
+
+# --- Group re-stacking ---
+layout:
+  group_x: 34           # left origin for the first group on a tab
+  group_y_start: 19      # top origin for the first group on a tab
+  group_gap: 40          # vertical gap between stacked groups
+  group_pad: 24          # padding inside a group box around its nodes
+  group_min_w: 400       # minimum group width
+  group_min_h: 82        # minimum group height
+
+# --- ELK layout options (override defaults in elk_layout.js) ---
+elk_options:
+  elk.layered.spacing.nodeNodeBetweenLayers: "180"  # horizontal gap between columns
+  elk.spacing.nodeNode: "44"                        # vertical gap between nodes in a column
+  elk.layered.spacing.edgeNodeBetweenLayers: "20"
+  elk.spacing.edgeNode: "16"
+  elk.layered.nodePlacement.strategy: "NETWORK_SIMPLEX"
+  elk.layered.layering.strategy: "LONGEST_PATH"
+  elk.direction: "RIGHT"
+
+# --- Per-type node size model (Node-RED canvas pixels) ---
+# Node-RED stores x/y as the node CENTER. Most flow nodes do not record a
+# width/height in flows.json, so we estimate by type. `default` is the
+# fallback. Widths are approximate; ELK only needs them to avoid overlaps.
+node_sizes:
+  default: { w: 110, h: 32 }
+  comment: { w: 200, h: 40 }
+  server-state-changed: { w: 180, h: 48 }
+  api-call-service: { w: 180, h: 48 }
+  api-current-state: { w: 170, h: 48 }
+  api-render-template: { w: 170, h: 48 }
+  trigger-state: { w: 170, h: 48 }
+  switch: { w: 120, h: 60 }
+  change: { w: 120, h: 40 }
+  function: { w: 130, h: 48 }
+  template: { w: 130, h: 48 }
+  filter: { w: 120, h: 40 }
+  delay: { w: 110, h: 40 }
+  wait: { w: 110, h: 40 }
+  trigger: { w: 120, h: 48 }
+  inject: { w: 110, h: 40 }
+  debug: { w: 110, h: 40 }
+  link in: { w: 90, h: 32 }
+  link out: { w: 90, h: 32 }
+  link call: { w: 110, h: 40 }
+  junction: { w: 20, h: 20 }
+  timeinject: { w: 120, h: 48 }
+  interval: { w: 110, h: 40 }
+
+# --- Conservative-mode thresholds ---
+# A group is "dirty" (needs an ELK reflow) if it contains an overlapping node
+# pair or a node outside the group bounding box. In --full mode every group
+# is treated as dirty.
+conservative:
+  detect_overlap: true
+  detect_out_of_group: true
+  ungrouped_push_step: 60   # de-overlap step for ungrouped nodes

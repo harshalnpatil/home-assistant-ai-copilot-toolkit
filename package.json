@@ -1,0 +1,9 @@
+{
+  "name": "home-assistant-ai-copilot-toolkit",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Reusable scripts for AI-assisted Home Assistant editing. Node.js deps are only needed by scripts/tidy_flows.py (ELK layout).",
+  "dependencies": {
+    "elkjs": "^0.9.3"
+  }
+}

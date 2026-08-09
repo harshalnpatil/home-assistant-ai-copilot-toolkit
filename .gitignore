@@ -10,6 +10,8 @@ output/
 *.log
 __pycache__/
 *.pyc
+node_modules/
+package-lock.json
 home-assistant-node-red/flows-split/
 home-assistant-node-red/output/
 home-assistant-lovelace/lovelace-live/

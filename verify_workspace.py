@@ -315,6 +315,7 @@ def main() -> int:
             root / "verify_workspace.py",
             root / "scripts" / "split_flows.py",
             root / "scripts" / "spot_check_flows.py",
+            root / "scripts" / "tidy_flows.py",
             root / "scripts" / "node_red_status_serializer.py",
             root / "examples" / "node_red_pull_flow" / "generate_flow.py",
         ]:
