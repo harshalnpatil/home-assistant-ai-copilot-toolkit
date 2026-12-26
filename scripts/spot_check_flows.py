@@ -36,9 +36,9 @@ def load_records(path: Path) -> list[dict[str, Any]]:
                 records.extend(item for item in payload if isinstance(item, dict))
         return records
     payload = json.loads(path.read_text(encoding="utf-8"))
-    if isinstance(payload, list):
-        return [item for item in payload if isinstance(item, dict)]
-    return []
+    if not isinstance(payload, list):
+        raise ValueError("flows export must be a JSON list")
+    return [item for item in payload if isinstance(item, dict)]
 
 
 def main() -> int:
@@ -50,7 +50,19 @@ def main() -> int:
         print(f"ERROR: {input_path} not found.")
         return 1
 
-    records = load_records(input_path)
+    try:
+        records = load_records(input_path)
+    except (OSError, UnicodeError, json.JSONDecodeError, ValueError):
+        print("Invalid or unreadable flows JSON")
+        return 1
+    if any(
+        not isinstance(record.get("id"), str) or not record["id"]
+        or not isinstance(record.get("type"), str) or not record["type"]
+        for record in records
+    ):
+        print("Flows must be a list of records with nonempty string ids and types")
+        return 1
+
     by_id = {record["id"]: record for record in records if record.get("id")}
     tabs = {record["id"]: record.get("label", record["id"]) for record in records if record.get("type") == "tab" and record.get("id")}
 
@@ -68,7 +80,25 @@ def main() -> int:
                 if target and target not in by_id:
                     broken_wires.append((str(node_id or "?"), record.get("name") or record.get("type") or "node", str(target)))
 
-    stale_z = [record for record in records if record.get("z") and record.get("z") not in tabs and record.get("type") != "tab"]
+    containers = {
+        record["id"]
+        for record in records
+        if record.get("id") and record.get("type") in ("tab", "subflow")
+    }
+    stale_z = [record for record in records if record.get("z") and record.get("z") not in containers and record.get("type") != "tab"]
+
+    link_ins = {record["id"] for record in records if record.get("type") == "link in"}
+    link_issues: list[tuple[str, str, str]] = []
+    for record in records:
+        if record.get("type") == "link out" and record.get("mode") != "return":
+            # Exports store link targets in links; retain checks for legacy wires too.
+            targets = [
+                *(record.get("links") or []),
+                *(target for port in record.get("wires") or [] for target in port or []),
+            ]
+            for target in targets:
+                if target and target not in link_ins:
+                    link_issues.append(("link out -> missing link in", str(record.get("name") or record.get("id")), str(target)))
 
     sources = defaultdict(list)
     for record in records:
@@ -102,6 +132,9 @@ def main() -> int:
     print(f"[STALE Z] {len(stale_z)}")
     for item in stale_z[: args.max_items]:
         print(f"  {item.get('type')} {item.get('name', item.get('id'))} z={item.get('z')}")
+    print(f"[LINKS] {len(link_issues)}")
+    for item in link_issues[: args.max_items]:
+        print(f"  {item}")
     print(f"[ORPHANS] {len(orphans)}")
     for item in orphans[: args.max_items]:
         print(f"  {item.get('type')} {item.get('name', item.get('id'))}")
@@ -110,7 +143,7 @@ def main() -> int:
     for label, count in sorted(tab_counts.items(), key=lambda item: (-item[1], item[0]))[: args.max_items]:
         print(f"  {label}: {count}")
 
-    return 1 if broken_wires or stale_z or duplicate_ids else 0
+    return 1 if broken_wires or stale_z or link_issues or duplicate_ids else 0
 
 
 if __name__ == "__main__":
