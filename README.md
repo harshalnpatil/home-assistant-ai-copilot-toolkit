@@ -119,6 +119,9 @@ repositories or generated artifacts. Synced repos are expected to use branch
 
 ## Companion tools
 
+For settings visible only in Alexa, Google Home or a vendor app, see the
+[Android phone inspection guide](docs/android-app-inspection.md).
+
 This toolkit does not include the full Lovelace sync utility. The companion
 `home-assistant-lovelace` repo owns that workflow.
 
