@@ -32,6 +32,16 @@ either explicit paths or a config file that names them. It has two modes:
   bounded polling and bounded stderr capture. Activates when any managed flag
   is passed or when `config.json` supplies managed entity IDs.
 
+Publication safety: the default sync requires clean repos on branch main with
+no unpublished commits, and it checks every repo before publishing any of them.
+It refuses dirty repos, unpublished commits, non-main branches carrying local
+work, and diverged history instead of silently committing or overwriting local
+work. Synced repos are expected to use branch main with a remote named origin.
+Pass `-PublishLocalChanges` to opt in to committing all local changes and
+pushing unpublished commits, or `-DeploymentOnly` (managed mode only) to deploy
+already-published sources without touching local repositories or generated
+artifacts.
+
 REST authentication uses `HASS_TOKEN`; `HASS_HOST` defaults to
 `http://homeassistant.local:8123`. `HASS_TOKEN` and `HASS_HOST` precedence in
 managed mode: explicit flag, process environment, Windows User environment,

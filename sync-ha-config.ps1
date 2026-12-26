@@ -40,6 +40,12 @@ param(
     [switch]$v
     ,
 
+    [Parameter(HelpMessage = "Deploy already-published sources without publishing or regenerating local views")]
+    [switch]$DeploymentOnly,
+
+    [Parameter(HelpMessage = "Opt in to committing all local changes and pushing unpublished commits in the synced repos")]
+    [switch]$PublishLocalChanges,
+
     [Parameter(HelpMessage = "Skip the Node-RED Project pull stage")]
     [switch]$SkipNodeRedDeployment,
 
@@ -90,6 +96,7 @@ param(
 $ErrorActionPreference = 'Stop'
 if ($h) { $Help = $true }
 if ($v) { $DoVerbose = $true }
+if ($DeploymentOnly -and $PublishLocalChanges) { throw 'DeploymentOnly and PublishLocalChanges cannot be combined.' }
 
 # Toolkit mode selection:
 #   - Explicit-path mode (default): publish sibling repos by layout, regenerate
@@ -153,12 +160,25 @@ function Invoke-GitChecked {
     if ($LASTEXITCODE -ne 0) { throw "$FailureMessage (exit $LASTEXITCODE)" }
 }
 
-function Get-RepoStatus {
+function Get-PublishState {
     param([Parameter(Mandatory = $true)][string]$RepoPath)
 
-    $status = & git -C $RepoPath status --porcelain
+    $prefix = & git -C $RepoPath rev-parse --show-prefix
+    if ($LASTEXITCODE -ne 0 -or $prefix) { throw "Expected repository root in $RepoPath" }
+    Invoke-GitChecked $RepoPath @('fetch', 'origin') 'git fetch failed'
+    $branch = (& git -C $RepoPath branch --show-current).Trim()
+    if ($LASTEXITCODE -ne 0 -or -not $branch) { throw "Could not determine current branch in $RepoPath" }
+    $counts = (& git -C $RepoPath rev-list --left-right --count 'origin/main...HEAD').Trim() -split '\s+'
+    if ($LASTEXITCODE -ne 0) { throw "Could not compare $RepoPath with origin/main" }
+    $behind = [int]$counts[0]
+    $ahead = [int]$counts[1]
+    $status = & git -C $RepoPath status --porcelain --untracked-files=all
     if ($LASTEXITCODE -ne 0) { throw "git status failed in $RepoPath (exit $LASTEXITCODE)" }
-    return $status
+    if ($status -and -not $PublishLocalChanges) { throw "Refusing dirty repository $RepoPath. Commit, review and publish focused changes first, or pass -PublishLocalChanges to opt in to committing all local work." }
+    if ($branch -ne 'main' -and ($status -or $behind -gt 0 -or $ahead -gt 0)) { throw "Refusing publication from non-main branch '$branch' in $RepoPath. Integrate the reviewed candidate explicitly first." }
+    if ($ahead -gt 0 -and -not $PublishLocalChanges) { throw "Refusing unpublished commits in $RepoPath. Publish the reviewed candidate explicitly first, or pass -PublishLocalChanges to opt in." }
+    if ($behind -gt 0 -and ($status -or $ahead -gt 0)) { throw "Refusing to publish $RepoPath because origin/main and local work differ. Resolve the divergence first." }
+    return @{ Status = $status; Behind = $behind; Ahead = $ahead }
 }
 
 function Publish-BidirectionalRepo {
@@ -168,48 +188,24 @@ function Publish-BidirectionalRepo {
     )
 
     Write-Host "`n==> Syncing: $RepoPath" -ForegroundColor Cyan
-    Invoke-GitChecked $RepoPath @('fetch', 'origin') 'git fetch failed'
-
-    $branch = (& git -C $RepoPath branch --show-current).Trim()
-    if ($LASTEXITCODE -ne 0 -or -not $branch) { throw "Could not determine current branch in $RepoPath" }
-
-    $upstream = (& git -C $RepoPath rev-parse --abbrev-ref --symbolic-full-name '@{u}' 2>$null)
-    if ($LASTEXITCODE -ne 0 -or -not $upstream) {
-        $upstream = "origin/$branch"
-    } else {
-        $upstream = $upstream.Trim()
-    }
-
-    $aheadBehind = (& git -C $RepoPath rev-list --left-right --count "$upstream...HEAD").Trim() -split '\s+'
-    if ($LASTEXITCODE -ne 0) { throw "Could not compare $RepoPath with $upstream" }
-    $behind = [int]$aheadBehind[0]
-    $ahead = [int]$aheadBehind[1]
-
-    $status = Get-RepoStatus $RepoPath
-    $hasLocalChanges = [bool]$status
-
-    if ($hasLocalChanges -and $behind -gt 0) {
-        Write-Host "  Skipped, local changes and upstream is newer. Resolve manually." -ForegroundColor Yellow
+    $state = Get-PublishState $RepoPath
+    $status = $state.Status
+    $behind = $state.Behind
+    $ahead = $state.Ahead
+    if ($behind -gt 0) {
+        Invoke-GitChecked $RepoPath @('merge', '--ff-only', '--no-overwrite-ignore', 'origin/main') 'git merge --ff-only failed'
         return
     }
-
-    if (-not $hasLocalChanges -and $behind -gt 0) {
-        Invoke-GitChecked $RepoPath @('pull', '--ff-only') 'git pull --ff-only failed'
-        return
-    }
-
-    if ($hasLocalChanges) {
+    if ($status) {
         Invoke-GitChecked $RepoPath @('add', '-A') 'git add failed'
         Invoke-GitChecked $RepoPath @('commit', '-m', $CommitMessage) 'git commit failed'
-        Invoke-GitChecked $RepoPath @('push') 'git push failed'
+        Invoke-GitChecked $RepoPath @('push', 'origin', 'HEAD:refs/heads/main') 'git push failed'
         return
     }
-
     if ($ahead -gt 0) {
-        Invoke-GitChecked $RepoPath @('push') 'git push failed'
+        Invoke-GitChecked $RepoPath @('push', 'origin', 'HEAD:refs/heads/main') 'git push failed'
         return
     }
-
     Write-Host '  No local changes to commit.' -ForegroundColor DarkGray
 }
 
@@ -357,9 +353,15 @@ function Invoke-ManagedSync {
         [int]$TimeoutSeconds,
         [int]$PollSeconds
     )
-    foreach ($repo in $ReposToPublish) {
-        $msg = if ($repo -eq $NodeRedRepoForSplit) { 'Sync Node-RED flows from toolkit' } else { 'Sync editable HA config from toolkit' }
-        Publish-BidirectionalRepo -RepoPath $repo -CommitMessage $msg
+    if ($ReposToPublish.Count -gt 0) {
+        # Check every repo before publishing any, then recheck each just before mutation.
+        foreach ($repo in $ReposToPublish) { Get-PublishState $repo | Out-Null }
+        foreach ($repo in $ReposToPublish) {
+            $msg = if ($repo -eq $NodeRedRepoForSplit) { 'Sync Node-RED flows from toolkit' } else { 'Sync editable HA config from toolkit' }
+            Publish-BidirectionalRepo -RepoPath $repo -CommitMessage $msg
+        }
+    } else {
+        Write-Host '==> Deploying already-published sources without local publication' -ForegroundColor Yellow
     }
 
     Initialize-HassDeployment -EntityIds $EntityIds -TimeoutSeconds $TimeoutSeconds -PollSeconds $PollSeconds
@@ -393,7 +395,8 @@ function Invoke-ManagedSync {
 
     if ($DoBackupRefresh -and $HaBackupRepo) {
         Write-Host "`n==> Pulling one-way HA backup repo: $HaBackupRepo" -ForegroundColor Cyan
-        Invoke-GitChecked $HaBackupRepo @('pull', '--ff-only') 'git pull --ff-only failed for one-way backup repo'
+        Invoke-GitChecked $HaBackupRepo @('fetch') 'git fetch failed for one-way backup repo'
+        Invoke-GitChecked $HaBackupRepo @('merge', '--ff-only', '--no-overwrite-ignore', '@{u}') 'git merge --ff-only failed for one-way backup repo'
     }
 
     if ($DoGeneratedArtifacts -and $NodeRedRepoForSplit -and (Test-Path (Join-Path $NodeRedRepoForSplit 'flows.json'))) {
@@ -419,6 +422,13 @@ Usage: .\sync-ha-config.ps1 [OPTIONS]
 
 Sync sibling Home Assistant repos and regenerate the public toolkit outputs.
 
+Default sync requires clean source repositories without unpublished commits on
+branch main. Commit, review and publish focused changes explicitly first.
+-PublishLocalChanges explicitly opts in to committing all local changes and
+pushing unpublished commits in both synced repos. -DeploymentOnly (managed
+mode only) deploys already-published sources without modifying local
+repositories or generated artifacts.
+
 Expected layout, unless you pass explicit paths:
   <workspace>/home-assistant-config
   <workspace>/home-assistant-config-editable
@@ -428,6 +438,10 @@ The paths can also come from config.json with keys:
   workspaceRoot, haConfigRepo, editableRepo, nodeRedRepo, indexOutput
 
 Options:
+  -PublishLocalChanges   Opt in to committing all local changes and pushing
+                         unpublished commits in the synced repos.
+  -DeploymentOnly        Managed mode only: deploy already-published sources
+                         without publishing or regenerating local views.
   -WorkspaceRoot <path>   Workspace root used for relative defaults.
   -ConfigPath <path>      JSON config file with the repo paths.
   -HaConfigRepo <path>    One-way backup repo path.
@@ -568,8 +582,9 @@ if ($managedModeActive) {
     $doPull = -not $SkipHaDeployment -and -not $SkipHaPull
     $doBackup = -not $SkipHaDeployment -and -not $SkipHaBackup
     $doNodeRed = -not $SkipNodeRedDeployment
-    $doBackupRefresh = -not $SkipBackupRefresh
-    $doGeneratedArtifacts = -not $SkipGeneratedArtifacts
+    $doBackupRefresh = -not $SkipBackupRefresh -and -not $DeploymentOnly
+    $doGeneratedArtifacts = -not $SkipGeneratedArtifacts -and -not $DeploymentOnly
+    $reposToPublish = if ($DeploymentOnly) { @() } else { @($editableRepo, $nodeRedRepo) }
     $splitScript = Join-Path $scriptRoot 'scripts\split_flows.py'
     $buildIndexScript = Join-Path $scriptRoot 'build_ha_index.py'
     Invoke-ManagedSync `
@@ -580,7 +595,7 @@ if ($managedModeActive) {
         -RestartNodeRed ([bool]$RestartNodeRed) `
         -DoBackupRefresh $doBackupRefresh `
         -DoGeneratedArtifacts $doGeneratedArtifacts `
-        -ReposToPublish @($editableRepo, $nodeRedRepo) `
+        -ReposToPublish $reposToPublish `
         -HaBackupRepo $haRepo `
         -NodeRedRepoForSplit $nodeRedRepo `
         -SplitScript $splitScript `
@@ -596,10 +611,16 @@ if ($managedModeActive) {
 if (-not (Test-Path $haRepo)) { throw "Home Assistant backup repo not found: $haRepo" }
 if (-not (Test-Path $editableRepo)) { throw "Editable repo not found: $editableRepo" }
 if (-not (Test-Path $nodeRedRepo)) { throw "Node-RED repo not found: $nodeRedRepo" }
+if ($DeploymentOnly) { throw '-DeploymentOnly requires managed mode. Explicit-path mode only publishes local repositories and regenerates local views; pass managed entity IDs via config.json or flags to use it.' }
 
 Write-Host "==> Pulling backup repo: $haRepo" -ForegroundColor Cyan
-Invoke-GitChecked $haRepo @('pull') 'git pull failed for backup repo'
+Invoke-GitChecked $haRepo @('fetch') 'git fetch failed for backup repo'
+Invoke-GitChecked $haRepo @('merge', '--ff-only', '--no-overwrite-ignore', '@{u}') 'git merge --ff-only failed for backup repo'
 
+# Check both repositories before publishing either one. Each is rechecked
+# just before mutation by Publish-BidirectionalRepo.
+Get-PublishState $editableRepo | Out-Null
+Get-PublishState $nodeRedRepo | Out-Null
 Publish-BidirectionalRepo -RepoPath $editableRepo -CommitMessage 'Sync editable HA config from toolkit'
 Publish-BidirectionalRepo -RepoPath $nodeRedRepo -CommitMessage 'Sync Node-RED flows from toolkit'
 

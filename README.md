@@ -108,6 +108,15 @@ managed flags are passed or `config.json` supplies managed entity IDs. Without
 those, `sync-ha-config.ps1` runs the repository-only explicit-path flow that
 publishes sibling repos and regenerates local views.
 
+Publication safety: by default `sync-ha-config.ps1` refuses to publish a
+synced repo that has uncommitted changes, unpublished commits, a non-main
+branch with local work, or diverged history. Commit, review and publish
+focused changes first, or pass `-PublishLocalChanges` to opt in to committing
+all local changes and pushing unpublished commits. In managed mode,
+`-DeploymentOnly` deploys already-published sources without modifying local
+repositories or generated artifacts. Synced repos are expected to use branch
+`main` with a remote named `origin`.
+
 ## Companion tools
 
 This toolkit does not include the full Lovelace sync utility. The companion
